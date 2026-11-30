@@ -35,6 +35,9 @@ h1,h2,h3{font-family:Unbounded,Manrope,sans-serif;font-weight:700;line-height:1.
 .top-nav{padding:14px 10px}
 .brand{display:flex;align-items:center;gap:10px;font:700 18px Unbounded,sans-serif;padding:4px 10px 12px}
 .brand svg{width:30px;height:30px}
+.acct{margin-left:auto;font:700 13px Manrope,sans-serif;background:var(--pan2);border-radius:16px;padding:0 12px;min-height:32px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+.acct:hover{background:var(--hov)}
+#syncTxt{display:block;margin-top:4px;color:var(--mut)}
 .nav button{display:flex;align-items:center;gap:16px;width:100%;min-height:44px;padding:0 12px;border-radius:6px;text-align:left;font-weight:700;color:var(--mut)}
 .nav button svg{width:22px;height:22px}
 .nav button:hover{color:#fff}
@@ -251,7 +254,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 <div class="app paused-all" id="app">
   <aside class="side">
     <div class="panel top-nav">
-      <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#fff"/><path d="M11 22c3-6 6-6 9 0s6 6 9 0" stroke="#000" stroke-width="3.2" fill="none" stroke-linecap="round"/><circle cx="20" cy="11" r="3" fill="#ff4127"/></svg>Фонотека</div>
+      <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#fff"/><path d="M11 22c3-6 6-6 9 0s6 6 9 0" stroke="#000" stroke-width="3.2" fill="none" stroke-linecap="round"/><circle cx="20" cy="11" r="3" fill="#ff4127"/></svg>Фонотека<button id="acct" class="acct" hidden></button></div>
       <nav class="nav" id="nav">
         <button data-v="tracks" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>Все треки<span class="n" id="nAll"></span></button>
         <button data-v="liked"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Любимое<span class="n" id="nLiked"></span></button>
@@ -262,7 +265,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
     <div class="panel libp">
       <div class="plhead"><span>Мои плейлисты</span><button id="newPl" aria-label="Новый плейлист" title="Новый плейлист"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
       <div class="plnav" id="plNav"></div>
-      <div class="store" id="store" hidden><div class="meter"><i id="meterBar"></i></div><span id="meterTxt"></span></div>
+      <div class="store" id="store" hidden><div class="meter"><i id="meterBar"></i></div><span id="meterTxt"></span><span id="syncTxt" hidden></span></div>
     </div>
   </aside>
   <main class="main panel" id="main">
@@ -330,6 +333,8 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 <div class="drop" id="drop" hidden>Отпустите, чтобы загрузить</div>
 <audio id="au" preload="auto"></audio>
 
+<script src="supabase.js"></script>
+<script src="config.js"></script>
 <script type="module">
 {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -366,7 +371,7 @@ $('#vol').value = Math.round(au.volume * 100);
 
 const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = String(s%60).padStart(2,'0'); return h ? `${h}:${String(m).padStart(2,'0')}:${x}` : `${m}:${x}`; };
 const plural = (n, a, b, c) => { const m10 = n % 10, m100 = n % 100; return n + ' ' + (m10 === 1 && m100 !== 11 ? a : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? b : c); };
-const URLS = new Map(); const LOCAL = true; const blob = id => id ? (URLS.get(id) || '') : '';
+const URLS = new Map(), SIGNED = new Map(); const LOCAL = true; const blob = id => id ? (URLS.get(id) || SIGNED.get(id) || '') : '';
 const byId = id => T.find(t => t.id === id);
 const artistOf = t => t.artist || 'Неизвестный исполнитель';
 let toastT; const toast = m => { let el = $('.toast'); if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.append(el); } el.textContent = m; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => el.hidden = true, 3200); };
@@ -376,7 +381,7 @@ const note = m => { const n = $('#note'); n.hidden = !m; n.textContent = m || ''
 function ask(title, fields, okText = 'Готово', text = '') {
   return new Promise(res => {
     $('#dlgT').textContent = title;
-    $('#dlgB').innerHTML = (text ? `<p>${esc(text)}</p>` : '') + fields.map((f, i) => `<label>${esc(f.label)}<input id="df${i}" value="${esc(f.value || '')}" autocomplete="off"></label>`).join('');
+    $('#dlgB').innerHTML = (text ? `<p>${esc(text)}</p>` : '') + fields.map((f, i) => `<label>${esc(f.label)}<input id="df${i}" type="${f.type || 'text'}" value="${esc(f.value || '')}" autocomplete="${f.type === 'password' ? 'current-password' : f.type === 'email' ? 'email' : 'off'}" autocapitalize="none"></label>`).join('');
     $('#dlgYes').textContent = okText; $('#dlg').hidden = false;
     setTimeout(() => ($('#df0') || $('#dlgYes')).focus(), 30);
     const done = v => { $('#dlg').hidden = true; $('#dlgF').onsubmit = null; $('#dlgNo').onclick = null; res(v); };
@@ -723,13 +728,13 @@ async function processFile(j) {
   } finally { try { input.dispose(); } catch {} }
   if (!LOCAL && out.size > LIMIT) throw new Error('Слишком длинный: больше 20 МБ даже после сжатия');
   if (!dur) dur = await new Promise(r => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => r(a.duration || 0); a.onerror = () => r(0); a.src = URL.createObjectURL(out); setTimeout(() => r(0), 5000); });
-  set(j, 'Сохраняю в iPhone…', 0.75);
+  set(j, 'Сохраняю…', 0.75);
   const up = async b => { try { return await assets.upload(b, { type: b.type }); } catch (e) { if (e.code === 'store_unavailable') { await new Promise(r => setTimeout(r, 1500)); return assets.upload(b, { type: b.type }); } throw e; } };
   let a;
   try { a = await up(out); } catch (e) { throw new Error({ too_large: 'Файл больше 20 МБ', quota_or_state: 'Хранилище заполнено', unsupported_type: 'Хранилище не принимает этот формат', rate_limited: 'Слишком часто, попробуйте позже' }[e.code] || 'Не удалось загрузить'); }
   let c = null; if (cover) { set(j, 'Загружаю обложку…', 0.9); c = await up(cover).catch(() => null); }
   const ref = tracksCol.doc();
-  const doc = { title: (meta.title || 'Без названия').slice(0, 200), artist: (meta.artist || '').slice(0, 200), album: (meta.album || '').slice(0, 200), no, dur: Math.round(dur), asset: a.id, cover: c ? c.id : null, size: a.sizeBytes, added: Date.now(), liked: false };
+  const doc = { title: (meta.title || 'Без названия').slice(0, 200), artist: (meta.artist || '').slice(0, 200), album: (meta.album || '').slice(0, 200), no, dur: Math.round(dur), asset: a.id, cover: c ? c.id : null, size: a.sizeBytes, coverSize: c ? c.sizeBytes : 0, added: Date.now(), liked: false };
   await ref.set(doc);
   if (!T.find(t => t.id === ref.id)) { T.push({ id: ref.id, ...doc }); render(); }
 }
@@ -743,51 +748,159 @@ addEventListener('drop', e => { e.preventDefault(); dragN = 0; $('#drop').hidden
 
 async function refreshUsage() {
   if (!assets) return;
-  try { const { usage: u } = await assets.list(); $('#store').hidden = false; const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ' : (b / 1048576).toFixed(1).replace('.', ',') + ' МБ'; $('#meterBar').style.width = Math.min(100, u.bytes / u.maxBytes * 100) + '%'; $('#meterTxt').textContent = `Занято ${mb(u.bytes)} из ${mb(u.maxBytes)}`; } catch {}
+  try { const { usage: u } = await assets.list(); $('#store').hidden = false; const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' ГБ' : (b / 1048576).toFixed(1).replace('.', ',') + ' МБ'; $('#meterBar').style.width = Math.min(100, u.bytes / u.maxBytes * 100) + '%'; $('#meterTxt').textContent = `${user ? 'В облаке' : 'На устройстве'}: ${mb(u.bytes)} из ${mb(u.maxBytes)}`; } catch {}
 }
 
-/* ---------- Local storage (on this device) ---------- */
+/* ---------- Storage: this device + cloud account ---------- */
 let idbP = null;
 const idb = () => idbP ||= new Promise((res, rej) => { try { const r = indexedDB.open('fonoteka', 1); r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('docs'); d.createObjectStore('files'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } });
-async function idbDo(store, mode, fn) { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction(store, mode); const r = fn(tx.objectStore(store)); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('Хранилище переполнено')); }); }
+async function idbDo(store, mode, fn) { const d = await idb(); return new Promise((res, rej) => { const tx = d.transaction(store, mode); const r = fn(tx.objectStore(store)); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('Память устройства заполнена')); }); }
+async function scan(prefix) { const d = await idb(); const out = []; await new Promise((res, rej) => { const tx = d.transaction('docs'); const c = tx.objectStore('docs').openCursor(IDBKeyRange.bound(prefix, prefix + '￿')); c.onsuccess = () => { const cu = c.result; if (!cu) return; out.push([cu.key, cu.value]); cu.continue(); }; tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return out; }
+const PATHS = { tracks: 'data/users/me/library/tracks', lists: 'data/users/me/library/lists' };
+const colOf = path => path.endsWith('/tracks') ? 'tracks' : 'lists';
 const localSubs = [];
 async function snapCol(path, order) {
-  const d = await idb(); const docs = [];
-  await new Promise((res, rej) => { const tx = d.transaction('docs'); const c = tx.objectStore('docs').openCursor(IDBKeyRange.bound(path + '/', path + '/￿')); c.onsuccess = () => { const cu = c.result; if (!cu) return; const k = cu.key.slice(path.length + 1); if (!k.includes('/')) { const v = cu.value; docs.push({ id: k, exists: true, data: () => v, metadata: { fromCache: false } }); } cu.continue(); }; tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+  const docs = (await scan(path + '/')).filter(([k]) => !k.slice(path.length + 1).includes('/')).map(([k, v]) => ({ id: k.slice(path.length + 1), exists: true, data: () => v, metadata: { fromCache: false } }));
   if (order) docs.sort((a, b) => (a.data()[order] || 0) - (b.data()[order] || 0));
   return { docs, size: docs.length, empty: !docs.length, metadata: { fromCache: false, hasPendingWrites: false }, docChanges: () => [] };
 }
 const notifyLocal = path => localSubs.filter(s => s.path === path).forEach(async s => s.cb(await snapCol(s.path, s.order)));
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const localDoc = (col, id) => ({ id, path: col + '/' + id,
-  set: async v => { await idbDo('docs', 'readwrite', s => s.put(structuredClone(v), col + '/' + id)); notifyLocal(col); },
-  update: async v => { const cur = await idbDo('docs', 'readonly', s => s.get(col + '/' + id)); if (!cur) throw { code: 'invalid_argument', message: 'нет документа' }; await idbDo('docs', 'readwrite', s => s.put({ ...cur, ...structuredClone(v) }, col + '/' + id)); notifyLocal(col); },
-  delete: async () => { await idbDo('docs', 'readwrite', s => s.delete(col + '/' + id)); notifyLocal(col); },
-  collection: n => localCol(col + '/' + id + '/' + n) });
+
+/* cloud */
+const CFG = window.FONO_CONFIG || {};
+const sb = CFG.url && CFG.key && window.supabase ? window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
+let user = null, syncing = false, lastPull = 0;
+const BUCKET = 'music', MAX_CLOUD = 1024 * 1024 * 1024;
+const fpath = id => user.id + '/' + id;
+const syncTxt = m => { const e = $('#syncTxt'); if (e) { e.textContent = m || ''; e.hidden = !m; } };
+async function queue(op) { await idbDo('docs', 'readwrite', s => s.put(op, '~outbox/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))); }
+async function cloudOp(op) {
+  if (op.kind === 'put') { const { error } = await sb.from('docs').upsert({ user_id: user.id, col: op.col, id: op.id, data: op.data, updated_at: new Date().toISOString() }); if (error) throw error; }
+  else if (op.kind === 'del') { const { error } = await sb.from('docs').delete().match({ user_id: user.id, col: op.col, id: op.id }); if (error) throw error; }
+  else if (op.kind === 'file') { const b = await idbDo('files', 'readonly', s => s.get(op.id)); if (!b) return; const { error } = await sb.storage.from(BUCKET).upload(fpath(op.id), b, { contentType: b.type || 'application/octet-stream', upsert: true }); if (error) throw error; }
+  else if (op.kind === 'rmfile') { const { error } = await sb.storage.from(BUCKET).remove([fpath(op.id)]); if (error) throw error; }
+}
+async function push(op) { if (!user) return; try { if (!navigator.onLine) throw 0; await cloudOp(op); } catch { await queue(op); } }
+async function flushOutbox() {
+  for (const [k, op] of await scan('~outbox/')) { await cloudOp(op); await idbDo('docs', 'readwrite', s => s.delete(k)); }
+}
+const localDoc = (path, id) => ({ id, path: path + '/' + id,
+  set: async v => { const d = structuredClone(v); await idbDo('docs', 'readwrite', s => s.put(d, path + '/' + id)); notifyLocal(path); push({ kind: 'put', col: colOf(path), id, data: d }); },
+  update: async v => { const cur = await idbDo('docs', 'readonly', s => s.get(path + '/' + id)); if (!cur) throw { code: 'invalid_argument', message: 'нет документа' }; const d = { ...cur, ...structuredClone(v) }; await idbDo('docs', 'readwrite', s => s.put(d, path + '/' + id)); notifyLocal(path); push({ kind: 'put', col: colOf(path), id, data: d }); },
+  delete: async () => { await idbDo('docs', 'readwrite', s => s.delete(path + '/' + id)); notifyLocal(path); push({ kind: 'del', col: colOf(path), id }); },
+  collection: n => localCol(path + '/' + id + '/' + n) });
 const localCol = (path, order) => ({ path, doc: id => localDoc(path, id || newId()), limit: () => localCol(path, order), orderBy: f => localCol(path, f),
   onSnapshot: (cb, err) => { const s = { path, order, cb }; localSubs.push(s); snapCol(path, order).then(cb, e => err && err({ code: 'unavailable', message: String(e) })); return () => localSubs.splice(localSubs.indexOf(s), 1); } });
 const localDb = { doc: p => { const i = p.lastIndexOf('/'); return localDoc(p.slice(0, i), p.slice(i + 1)); } };
-const localAssets = {
-  upload: async (b) => { const id = newId(); await idbDo('files', 'readwrite', s => s.put(b, id)); URLS.set(id, URL.createObjectURL(b)); return { id, url: URLS.get(id), sizeBytes: b.size, contentType: b.type }; },
-  list: async () => { let bytes = 0, maxBytes = 0; try { const e = await navigator.storage.estimate(); bytes = e.usage || 0; maxBytes = e.quota || 0; } catch {} return { assets: [], usage: { files: 0, bytes, maxBytes, maxFiles: 0 } }; },
-  delete: async id => { await idbDo('files', 'readwrite', s => s.delete(id)); const u = URLS.get(id); if (u) URL.revokeObjectURL(u); URLS.delete(id); return { deleted: true }; }
+const hybridAssets = {
+  upload: async b => {
+    const id = newId(); await idbDo('files', 'readwrite', s => s.put(b, id)); URLS.set(id, URL.createObjectURL(b));
+    if (user) { try { await cloudOp({ kind: 'file', id }); } catch (e) { await queue({ kind: 'file', id }); } }
+    return { id, url: URLS.get(id), sizeBytes: b.size, contentType: b.type };
+  },
+  list: async () => {
+    if (user) return { assets: [], usage: { bytes: T.reduce((s, t) => s + (t.size || 0) + (t.coverSize || 0), 0), maxBytes: MAX_CLOUD, files: 0, maxFiles: 0 } };
+    let bytes = 0, maxBytes = 0; try { const e = await navigator.storage.estimate(); bytes = e.usage || 0; maxBytes = e.quota || 0; } catch {}
+    return { assets: [], usage: { files: 0, bytes, maxBytes, maxFiles: 0 } };
+  },
+  delete: async id => { await idbDo('files', 'readwrite', s => s.delete(id)); const u = URLS.get(id); if (u) URL.revokeObjectURL(u); URLS.delete(id); SIGNED.delete(id); push({ kind: 'rmfile', id }); return { deleted: true }; }
 };
 async function loadUrls() { const d = await idb(); await new Promise((res, rej) => { const tx = d.transaction('files'); const c = tx.objectStore('files').openCursor(); c.onsuccess = () => { const cu = c.result; if (!cu) return; URLS.set(cu.key, URL.createObjectURL(cu.value)); cu.continue(); }; tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
+
+/* first sign-in on this device: send what is already here to the account */
+async function migrate(cloudKeys) {
+  const mk = 'fn-migrated-' + user.id; if (ls(mk) === '1') return;
+  const local = [...await scan(PATHS.tracks + '/'), ...await scan(PATHS.lists + '/')];
+  let n = 0;
+  for (const [k, v] of local) {
+    const col = k.startsWith(PATHS.tracks) ? 'tracks' : 'lists', id = k.split('/').pop();
+    if (cloudKeys.has(col + '/' + id)) continue;
+    if (col === 'tracks') { syncTxt(`Переношу в аккаунт: ${v.title || ''}`); for (const f of [v.asset, v.cover]) if (f && URLS.has(f)) await cloudOp({ kind: 'file', id: f }); }
+    await cloudOp({ kind: 'put', col, id, data: v }); n++;
+  }
+  ls(mk, '1'); if (n) toast('Музыка с этого устройства перенесена в аккаунт');
+}
+let dlBusy = false;
+async function downloadMissing() {
+  if (dlBusy || !user) return; dlBusy = true;
+  try {
+    const need = [...new Set(T.flatMap(t => [t.cover, t.asset]).filter(id => id && !URLS.has(id)))];
+    let i = 0;
+    for (const id of need) {
+      if (!navigator.onLine || !user) break;
+      i++; syncTxt(`Скачиваю на устройство: ${i} из ${need.length}`);
+      const { data, error } = await sb.storage.from(BUCKET).download(fpath(id));
+      if (error || !data) continue;
+      try { await idbDo('files', 'readwrite', s => s.put(data, id)); URLS.set(id, URL.createObjectURL(data)); } catch { toast('На устройстве закончилось место'); break; }
+    }
+  } finally { dlBusy = false; syncTxt(''); render(); updateNow(); }
+}
+async function pull(force) {
+  if (!user || !navigator.onLine || syncing) return; if (!force && Date.now() - lastPull < 20000) return;
+  syncing = true; lastPull = Date.now(); syncTxt('Синхронизация…');
+  try {
+    await flushOutbox();
+    let { data, error } = await sb.from('docs').select('col,id,data').limit(5000); if (error) throw error;
+    const keys = new Set(data.map(r => r.col + '/' + r.id));
+    if (ls('fn-migrated-' + user.id) !== '1') { await migrate(keys); const r2 = await sb.from('docs').select('col,id,data').limit(5000); if (r2.error) throw r2.error; data.splice(0, data.length, ...r2.data); }
+    const old = [...await scan(PATHS.tracks + '/'), ...await scan(PATHS.lists + '/')].map(([k]) => k);
+    await idbDo('docs', 'readwrite', s => { old.forEach(k => s.delete(k)); data.forEach(r => s.put(r.data, PATHS[r.col] + '/' + r.id)); });
+    notifyLocal(PATHS.tracks); notifyLocal(PATHS.lists);
+    const used = new Set(data.filter(r => r.col === 'tracks').flatMap(r => [r.data.asset, r.data.cover]).filter(Boolean));
+    const missing = [...used].filter(id => !URLS.has(id) && !SIGNED.has(id));
+    for (let i = 0; i < missing.length; i += 100) { const { data: su } = await sb.storage.from(BUCKET).createSignedUrls(missing.slice(i, i + 100).map(fpath), 604800); (su || []).forEach((x, j) => x.signedUrl && SIGNED.set(missing[i + j], x.signedUrl)); }
+    const keysF = await idbDo('files', 'readonly', s => s.getAllKeys()); const pend = new Set((await scan('~outbox/')).map(([, o]) => o.id));
+    for (const k of keysF) if (!used.has(k) && !pend.has(k)) { await idbDo('files', 'readwrite', s => s.delete(k)); URLS.delete(k); }
+    syncTxt(''); render(); updateNow(); refreshUsage(); downloadMissing();
+  } catch (e) { syncTxt('Не удалось синхронизировать, попробую позже'); } finally { syncing = false; }
+}
+
+/* account UI */
+function renderAcct() {
+  const b = $('#acct'); if (!sb) { b.hidden = true; return; }
+  b.hidden = false; b.textContent = user ? user.email.split('@')[0] : 'Войти';
+  b.title = user ? 'Аккаунт: ' + user.email : 'Войти, чтобы музыка была на всех устройствах';
+}
+const authErr = e => { const m = String(e && e.message || e); return /Invalid login/i.test(m) ? 'Неверная почта или пароль' : /Email not confirmed/i.test(m) ? 'Сначала подтвердите почту: откройте письмо от Supabase' : /already registered/i.test(m) ? 'Такой аккаунт уже есть, войдите' : /Password should be/i.test(m) ? 'Пароль должен быть не короче 6 символов' : /fetch|network/i.test(m) ? 'Нет интернета' : m; };
+async function signIn(signup) {
+  const r = await ask(signup ? 'Создать аккаунт' : 'Вход', [{ label: 'Почта', type: 'email' }, { label: 'Пароль', type: 'password' }], signup ? 'Создать' : 'Войти', signup ? 'Пароль не короче 6 символов. После регистрации придёт письмо для подтверждения.' : '');
+  if (!r || !r[0] || !r[1]) return;
+  try {
+    if (signup) { const { data, error } = await sb.auth.signUp({ email: r[0], password: r[1], options: { emailRedirectTo: location.origin + location.pathname } }); if (error) throw error; if (!data.session) note('Письмо отправлено на ' + r[0] + '. Откройте его, подтвердите почту и затем войдите здесь.'); }
+    else { const { error } = await sb.auth.signInWithPassword({ email: r[0], password: r[1] }); if (error) throw error; note(''); }
+  } catch (e) { toast(authErr(e)); }
+}
+$('#acct').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (!user) return menu(b, [{ t: 'Войти', f: () => signIn(false) }, { t: 'Создать аккаунт', f: () => signIn(true) }]);
+  menu(b, [{ label: user.email }, { t: 'Синхронизировать сейчас', f: () => pull(true) }, { t: 'Скачать всё на устройство', f: downloadMissing }, '-', { t: 'Выйти', danger: true, f: async () => { await sb.auth.signOut().catch(() => {}); } }]);
+});
 
 /* ---------- Start ---------- */
 updateNow(); render(); progress();
 (async () => {
   try { await loadUrls(); } catch (e) { loaded = true; $('#sub').textContent = ''; note('Этот браузер не даёт хранить файлы. Откройте приложение в Safari и добавьте на экран «Домой».'); render(); return; }
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
-  db = localDb; assets = localAssets; uid = 'me'; $('#upBtn').hidden = false;
+  db = localDb; assets = hybridAssets; uid = 'me'; $('#upBtn').hidden = false;
   const lib = db.doc('data/users/me/library');
   tracksCol = lib.collection('tracks'); listsCol = lib.collection('lists');
   tracksCol.limit(1000).onSnapshot(s => { T = s.docs.map(x => ({ id: x.id, ...x.data() })); loaded = true; render(); updateNow(); });
   listsCol.orderBy('created').limit(500).onSnapshot(s => { P = s.docs.map(x => ({ id: x.id, ...x.data() })); render(); });
-  refreshUsage();
+  if (sb) {
+    try { const { data } = await sb.auth.getSession(); user = data.session ? data.session.user : null; } catch {}
+    sb.auth.onAuthStateChange((ev, s) => { const was = user && user.id; user = s ? s.user : null; renderAcct(); refreshUsage(); if (user && user.id !== was) { setTimeout(() => pull(true), 0); } });
+    addEventListener('online', () => pull(true));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
+    if (user) pull(true);
+  }
+  renderAcct(); refreshUsage();
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (!standalone && /iPhone|iPad/.test(navigator.userAgent)) note('Чтобы это стало приложением: нажмите «Поделиться» внизу Safari, затем «На экран Домой».');
+  else if (sb && !user && T.length === 0) note('Войдите в аккаунт (кнопка вверху), чтобы музыка была и на телефоне, и на ноутбуке.');
 })();
+addEventListener('offline', () => note('Нет интернета. Играет музыка, сохранённая на устройстве.'));
+addEventListener('online', () => { if ($('#note').textContent.startsWith('Нет интернета')) note(''); });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 </script>
